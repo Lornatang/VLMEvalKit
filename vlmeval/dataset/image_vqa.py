@@ -2122,6 +2122,7 @@ class MMVet(ImageBaseDataset):
     TYPE = 'VQA'
 
     DEFAULT_JUDGE_MODEL = 'gpt-4-turbo'
+    EXTRA_CAPABILITIES = ()
 
     DATASET_URL = {
         'MMVet':
@@ -2136,7 +2137,7 @@ class MMVet(ImageBaseDataset):
 
     # It returns a DataFrame
     @classmethod
-    def evaluate(self, eval_file, **judge_kwargs):
+    def evaluate(cls, eval_file, **judge_kwargs):
         from .utils.mmvet import MMVet_acc, MMVet_auxeval
 
         model = judge_kwargs['model']
@@ -2175,7 +2176,7 @@ class MMVet(ImageBaseDataset):
             data['log'] = [ans[idx]['log'] for idx in data['index']]
             dump(data, storage)
 
-        score, score_fine = MMVet_acc(storage)
+        score, score_fine = MMVet_acc(storage, extra_capabilities=cls.EXTRA_CAPABILITIES)
         score_pth = get_intermediate_file_path(storage, '_score', 'csv')
         score_fine_pth = get_intermediate_file_path(storage, '_score_fine', 'csv')
         dump(score, score_pth)

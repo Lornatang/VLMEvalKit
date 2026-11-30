@@ -71,12 +71,13 @@ def MMVet_auxeval(model, line):
     return dict(log=log, score=0.0)
 
 
-def MMVet_acc(result_file):
+def MMVet_acc(result_file, extra_capabilities=()):
     data = load(result_file)
     tot = defaultdict(lambda: 0)
     score = defaultdict(lambda: 0)
     lt = len(data)
     cate2_list = []
+    cate_list = ['rec', 'ocr', 'know', 'gen', 'spat', 'math', *extra_capabilities]
     for i in range(lt):
         item = data.iloc[i]
         cate = item['category']
@@ -84,7 +85,6 @@ def MMVet_acc(result_file):
         if cate2 not in cate2_list:
             cate2_list.append(cate2)
         grade = float(item['score'])
-        cate_list = ['rec', 'ocr', 'know', 'gen', 'spat', 'math']
         for capa in cate_list:
             if capa in cate:
                 tot[capa] += 1
@@ -99,10 +99,14 @@ def MMVet_acc(result_file):
     cate_list.append('Overall')
     cate2_list.append('Overall')
     for k in cate_list:
+        if not tot[k]:
+            continue
         res['Category'].append(k)
         res['tot'].append(tot[k])
         res['acc'].append(score[k] / tot[k] * 100)
     for v in cate2_list:
+        if not tot[v]:
+            continue
         res2['Category'].append(v)
         res2['tot'].append(tot[v])
         res2['acc'].append(score[v] / tot[v] * 100)
