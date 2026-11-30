@@ -44,8 +44,7 @@ class Marvin(BaseModel):
     ):
         """Load an export and forward extra options to the selected backend.
 
-        The registered variants read their checkpoint path from
-        ``<VARIANT>_MODEL_PATH`` when ``model_path`` is omitted.
+        Set ``model_path`` in the evaluation config to select the checkpoint.
         ``processor_kwargs`` configures ``AutoProcessor.from_pretrained``.
         """
         from transformers import AutoProcessor
@@ -53,13 +52,8 @@ class Marvin(BaseModel):
         super().__init__()
         if variant is not None and variant not in self.VARIANTS:
             raise ValueError(f'Unknown Marvin variant {variant!r}.')
-        if model_path is None and variant is not None:
-            env_key = f'{variant.upper()}_MODEL_PATH'
-            model_path = os.getenv(env_key)
-            if not model_path:
-                raise ValueError(f'Set {env_key} or provide model_path in the evaluation config.')
         if not model_path:
-            raise ValueError('model_path must point to an exported Marvin checkpoint.')
+            raise ValueError('Set model_path in the --config file to a Marvin export.')
 
         model_kwargs.setdefault('trust_remote_code', True)
         shared_options = (
