@@ -31,7 +31,6 @@ from .instructblip import InstructBLIP
 from .interns1 import InternS1Chat
 from .internvl import InternVLChat
 from .janus import Janus
-from .jingyu import Jingyu
 from .keye_vlm import KeyeChat
 from .kimi_vl import KimiVL
 from .kosmos import Kosmos2
@@ -43,6 +42,7 @@ from .llava import (LLaVA, LLaVA_Next, LLaVA_Next2, LLaVA_OneVision, LLaVA_OneVi
 from .logics import Logics_Thinking
 from .long_vita import LongVITA
 from .mantis import Mantis
+from .marvin import Marvin
 from .mgm import Mini_Gemini
 from .minicpm_v import (MiniCPM_Llama3_V, MiniCPM_o_2_6, MiniCPM_o_4_5, MiniCPM_V, MiniCPM_V_2_6,
                         MiniCPM_V_4, MiniCPM_V_4_5, MiniCPM_V_4_6, MiniCPM_V_4_6_Thinking)

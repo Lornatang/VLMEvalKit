@@ -2638,9 +2638,7 @@ sensenova_si_series = {
     ),
 }
 
-jingyu_si_series = {
-    "Jingyu": partial(vlm.Jingyu, model_path="hohem/Jingyu_20260718"),
-}
+marvin_series = {variant: partial(vlm.Marvin, variant=variant) for variant in vlm.Marvin.VARIANTS}
 
 internvl_groups = [
     internvl, internvl2, internvl2_5, mini_internvl, internvl2_5_mpo, 
@@ -2735,7 +2733,7 @@ model_groups = [
     interns1_series,
     insight_v_series,
     covt_series,
-    jingyu_si_series,
+    marvin_series,
 ]
 
 # add by EASI team
