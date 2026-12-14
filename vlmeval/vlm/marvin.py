@@ -20,8 +20,20 @@ from PIL import Image, ImageOps
 from .base import BaseModel
 
 
-def _decode_video(path, max_frames, max_side):
-    """Sample an MP4 on its playback timeline and return timestamped RGB frames."""
+def _sample_video_frames(path, max_frames, max_side):
+    """Sample RGB frames at evenly spaced times along the playback timeline.
+
+    Args:
+        path (str or os.PathLike): Path to the video file.
+        max_frames (int): Maximum number of frames to sample.
+        max_side (int): Maximum frame side length in pixels.
+
+    Yields:
+        tuple[float, PIL.Image.Image]: Frame timestamp in seconds and its RGB image.
+
+    Raises:
+        ValueError: If the video has no frames or its timestamps are invalid.
+    """
     from decord import VideoReader, cpu
 
     reader = VideoReader(os.fspath(path), ctx=cpu(0), num_threads=2)
@@ -148,23 +160,37 @@ class Marvin(BaseModel):
                 self.generate_kwargs.update(temperature=temperature, top_p=top_p, top_k=top_k)
 
     def _prepare_prompt(self, message):
-        """Render the checkpoint's template and keep images in placeholder order."""
+        """Render the checkpoint's template and keep images in placeholder order.
+
+        Args:
+            message (list[dict]): Ordered text, image, and video inputs.
+
+        Returns:
+            tuple[str, list[PIL.Image.Image]]: Rendered prompt and its RGB images.
+
+        Raises:
+            ValueError: If there are more videos than available frame slots.
+        """
         content = []
         images = []
         video_count = sum(item['type'] == 'video' for item in message)
         if video_count > self.max_video_frames:
             raise ValueError(
-                f'Video request has {video_count} files for a {self.max_video_frames}-frame budget.'
+                f'Video request has {video_count} files for a '
+                f'{self.max_video_frames}-frame budget.'
             )
         if video_count:
             frames_per_video, extra_frames = divmod(self.max_video_frames, video_count)
+            video_index = 0
         for item in message:
             if item['type'] == 'text':
                 content.append({'type': 'text', 'text': item['value']})
             elif item['type'] == 'video':
-                frame_budget = frames_per_video + int(extra_frames > 0)
-                extra_frames = max(0, extra_frames - 1)
-                samples = _decode_video(item['value'], frame_budget, self.video_frame_max_side)
+                frame_budget = frames_per_video + int(video_index < extra_frames)
+                video_index += 1
+                samples = _sample_video_frames(
+                    item['value'], frame_budget, self.video_frame_max_side,
+                )
                 for timestamp, frame in samples:
                     content.append({'type': 'text', 'text': f'\nFrame at {timestamp:.3f} s\n'})
                     images.append(frame)
