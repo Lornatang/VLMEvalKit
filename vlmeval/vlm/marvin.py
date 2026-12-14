@@ -13,19 +13,54 @@
 # ==============================================================================
 import os
 
+import numpy as np
 import torch
 from PIL import Image, ImageOps
 
 from .base import BaseModel
 
 
+def _decode_video(path, max_frames, max_side):
+    """Sample an MP4 on its playback timeline and return timestamped RGB frames."""
+    from decord import VideoReader, cpu
+
+    reader = VideoReader(os.fspath(path), ctx=cpu(0), num_threads=2)
+    if not len(reader):
+        raise ValueError(f'Video has no decodable frames: {path}')
+
+    timestamps = reader.get_frame_timestamp(np.arange(len(reader)))[:, 0]
+    if not np.isfinite(timestamps).all() or np.any(np.diff(timestamps) < 0):
+        raise ValueError(f'Video has invalid frame presentation timestamps: {path}')
+
+    if len(reader) <= max_frames:
+        selected = np.arange(len(reader))
+    else:
+        # Sample across actual elapsed time, including variable-frame-rate clips.
+        start, end = timestamps[0], timestamps[-1]
+        targets = np.linspace(start, end, max_frames) if max_frames > 1 else [(start + end) / 2]
+        right = np.searchsorted(timestamps, targets).clip(max=len(timestamps) - 1)
+        left = np.maximum(right - 1, 0)
+        nearer_left = targets - timestamps[left] <= timestamps[right] - targets
+        selected = np.unique(np.where(nearer_left, left, right))
+
+    # Keep the transient decoded batch small even for high-resolution sources.
+    for offset in range(0, len(selected), 4):
+        batch = selected[offset:offset + 4]
+        for index, array in zip(batch, reader.get_batch(batch).asnumpy()):
+            frame = Image.fromarray(array)
+            frame.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            yield float(timestamps[index]), frame
+
+
 class Marvin(BaseModel):
-    """Run image and text inference with a standalone Marvin Hugging Face export."""
+    """Run text, image, and timestamped video inference with a Marvin export."""
 
     VARIANTS = ('marvin_muse', 'marvin_spark', 'marvin_verse')
     INSTALL_REQ = True
     INTERLEAVE = True
-    allowed_types = ['text', 'image']
+    # Video datasets may attach subtitles to their own pre-extracted frames.
+    VIDEO_LLM = False
+    allowed_types = ['text', 'image', 'video']
 
     def __init__(
         self,
@@ -40,12 +75,16 @@ class Marvin(BaseModel):
         repetition_penalty=1.0,
         system_prompt=None,
         processor_kwargs=None,
+        max_video_frames=32,
+        video_frame_max_side=448,
         **model_kwargs,
     ):
         """Load an export and forward extra options to the selected backend.
 
         Set ``model_path`` in the evaluation config to select the checkpoint.
         ``processor_kwargs`` configures ``AutoProcessor.from_pretrained``.
+        Direct video inputs share a frame budget per request and a per-frame
+        pixel size limit before standard Marvin image preprocessing.
         """
         from transformers import AutoProcessor
 
@@ -54,6 +93,12 @@ class Marvin(BaseModel):
             raise ValueError(f'Unknown Marvin variant {variant!r}.')
         if not model_path:
             raise ValueError('Set model_path in the --config file to a Marvin export.')
+        if type(max_video_frames) is not int or not 1 <= max_video_frames <= 64:
+            raise ValueError('max_video_frames must be an integer from 1 to 64.')
+        if type(video_frame_max_side) is not int or video_frame_max_side <= 0:
+            raise ValueError('video_frame_max_side must be a positive integer.')
+        self.max_video_frames = max_video_frames
+        self.video_frame_max_side = video_frame_max_side
 
         model_kwargs.setdefault('trust_remote_code', True)
         shared_options = (
@@ -106,9 +151,24 @@ class Marvin(BaseModel):
         """Render the checkpoint's template and keep images in placeholder order."""
         content = []
         images = []
+        video_count = sum(item['type'] == 'video' for item in message)
+        if video_count > self.max_video_frames:
+            raise ValueError(
+                f'Video request has {video_count} files for a {self.max_video_frames}-frame budget.'
+            )
+        if video_count:
+            frames_per_video, extra_frames = divmod(self.max_video_frames, video_count)
         for item in message:
             if item['type'] == 'text':
                 content.append({'type': 'text', 'text': item['value']})
+            elif item['type'] == 'video':
+                frame_budget = frames_per_video + int(extra_frames > 0)
+                extra_frames = max(0, extra_frames - 1)
+                samples = _decode_video(item['value'], frame_budget, self.video_frame_max_side)
+                for timestamp, frame in samples:
+                    content.append({'type': 'text', 'text': f'\nFrame at {timestamp:.3f} s\n'})
+                    images.append(frame)
+                    content.append({'type': 'image'})
             else:
                 with Image.open(item['value']) as image:
                     images.append(ImageOps.exif_transpose(image).convert('RGB'))
